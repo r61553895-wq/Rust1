@@ -1,0 +1,54 @@
+name: Build web game from zip
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          ZIP=$(find . -maxdepth 1 -name '*.zip' | head -1)
+          if [ -z "$ZIP" ]; then echo "No .zip file in the repo root"; exit 1; fi
+          unzip -q -o "$ZIP" -d app
+          CARGO=$(find app -name Cargo.toml | head -1)
+          echo "PROJ=$(dirname "$CARGO")" >> $GITHUB_ENV
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build wasm
+        run: cargo build --release --target wasm32-unknown-unknown --manifest-path "$PROJ/Cargo.toml"
+
+      - name: Collect site files
+        run: |
+          mkdir dist
+          WASM=$(find "$PROJ/target/wasm32-unknown-unknown/release" -maxdepth 1 -name '*.wasm' | head -1)
+          cp "$WASM" dist/rust_survival.wasm
+          cp "$PROJ/index.html" dist/
+          cp -r "$PROJ/assets" dist/
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
